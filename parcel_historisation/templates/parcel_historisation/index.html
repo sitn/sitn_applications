@@ -232,7 +232,12 @@
                       <div class="col">
                         <button id="balance-add-old-bf" type="button" style="margin-right: 2em;" class="btn btn-primary">OK</button>
                         /
-                        <button id="balance-add-old-dp" type="button" style="margin-left: 2em;" class="btn btn-primary">dp</button>
+                        <div class="input-group d-inline-flex w-auto align-middle" style="margin-left: 2em;">
+                          <select id="balance-old-dp-type" class="form-select balance-dp-type" aria-label="type de domaine public">
+                            {% for domain in public_domains %}<option value="{{ domain }}">{{ domain }}</option>{% endfor %}
+                          </select>
+                          <button id="balance-add-old-dp" type="button" class="btn btn-primary" title="ajouter le domaine public sélectionné">Ajouter</button>
+                        </div>
                       </div>
                     </div>
 
@@ -258,7 +263,12 @@
                       <div class="col">
                         <button id="balance-add-new-bf" type="button" style="margin-right: 2em;" class="btn btn-primary">OK</button>
                         /
-                        <button id="balance-add-new-dp" type="button" style="margin-left: 2em;" class="btn btn-primary">dp</button>
+                        <div class="input-group d-inline-flex w-auto align-middle" style="margin-left: 2em;">
+                          <select id="balance-new-dp-type" class="form-select balance-dp-type" aria-label="type de domaine public">
+                            {% for domain in public_domains %}<option value="{{ domain }}">{{ domain }}</option>{% endfor %}
+                          </select>
+                          <button id="balance-add-new-dp" type="button" class="btn btn-primary" title="ajouter le domaine public sélectionné">Ajouter</button>
+                        </div>
                       </div>
                     </div>
 

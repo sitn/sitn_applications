@@ -18,8 +18,17 @@ import pathlib
 import datetime
 
 from parcel_historisation.models import Plan, Operation, OtherOperation, State, DivisonReunion, Balance
+from parcel_historisation.models import PUBLIC_DOMAINS
 from parcel_historisation.models import VBalanceSourceNoDest, VBalanceDestNoSource
 from parcel_historisation.serializers import PlanSerializer, OperationSerializer, BalanceSerializer
+
+# lower-case name -> name stored in DB ("dpcom" -> "DPcom")
+_PUBLIC_DOMAINS_BY_KEY = {name.lower(): name for name in PUBLIC_DOMAINS}
+
+
+def _public_domain(label):
+    """Return the stored name of a public domain (case-insensitive), or None if the label is not one."""
+    return _PUBLIC_DOMAINS_BY_KEY.get(str(label).strip().lower())
 
 
 class PlanViewSet(viewsets.ReadOnlyModelViewSet):
@@ -58,7 +67,10 @@ def index(request):
     if not request.user.has_perm("parcel_historisation.view_designation"):
         raise PermissionDenied
 
-    context = {"infolica_api_url": settings.INTRANET_PROXY.get("infolica_api_url")}
+    context = {
+        "infolica_api_url": settings.INTRANET_PROXY.get("infolica_api_url"),
+        "public_domains": PUBLIC_DOMAINS,
+    }
 
     return HttpResponse(template.render(context, request))
 
@@ -344,10 +356,11 @@ def submit_balance(request):
             balance = Balance()
             rel = relation.split("-")
 
-            # control if dp is in old/new parcel of relation
+            # public domains (DP, DPcom, DomCFF, ...) are stored with their reference name
             for i, parcel in enumerate(rel):
-                if "dp" in parcel.lower():
-                    rel[i] = "DP"
+                domain = _public_domain(parcel)
+                if domain is not None:
+                    rel[i] = domain
 
             balance.source = rel[0]
             balance.destination = rel[1]
@@ -473,7 +486,7 @@ def balance_file_upload(request):
 
     # Only the following format is accepted:
     # - sheet "Balance": old parcels in column A from row 2, new parcels in row 1 from column B,
-    #   cells with a value = relation, labels "<cadastre>_<number>", "DP" or "RP"
+    #   cells with a value = relation, labels "<cadastre>_<number>", a public domain (DP, DPcom, ...) or "RP"
     # - optional sheet "DDP": Statut | DDP | Bien-fonds de base, from row 2
     try:
         wb = load_workbook(filename=BytesIO(file.read()))
@@ -493,17 +506,20 @@ def balance_file_upload(request):
     invalid_labels = []
 
     def _normalize(value):
-        """Return the parcel label as displayed in the frontend ("<cadastre>_<number>", "DP", "RP")."""
+        """Return the parcel label as displayed in the frontend ("<cadastre>_<number>", public domain, "RP")."""
         label = str(value).strip()
-        if label.upper() in ("DP", "RP"):
-            return label.upper()
+        domain = _public_domain(label)
+        if domain is not None:
+            return domain
+        if label.upper() == "RP":
+            return "RP"
         parts = label.split("_")
         if len(parts) != 2 or not all(part.isdigit() for part in parts):
             invalid_labels.append(label)
         return label
 
     def _sort_key(label):
-        if label in ("DP", "RP"):
+        if label == "RP" or label in PUBLIC_DOMAINS:
             return (1, [], label)
         try:
             return (0, [int(x) for x in label.split("_")], label)
@@ -541,7 +557,9 @@ def balance_file_upload(request):
     if invalid_labels:
         return JsonResponse(
             {
-                "error": "Numéros de bien-fonds invalides (format attendu : <cadastre>_<numéro>, DP ou RP) : "
+                "error": "Numéros de bien-fonds invalides (format attendu : <cadastre>_<numéro>, RP ou un domaine public : "
+                + ", ".join(PUBLIC_DOMAINS)
+                + ") : "
                 + ", ".join(sorted(set(invalid_labels)))
             },
             status=400,

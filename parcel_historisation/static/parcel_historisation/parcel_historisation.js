@@ -121,8 +121,65 @@ document.getElementById("balance-add-old-bf").onclick = () => {
   document.getElementById("balance-old-bf-serie").value = 1;
 };
 
+// public domains (DP, DPcom, DomCFF, ...): list given by the server in the select options
+// The full list is read once, before the options get filtered by refreshPublicDomainSelects
+let PUBLIC_DOMAINS_ALL = null;
+function getPublicDomains() {
+  if (PUBLIC_DOMAINS_ALL === null) {
+    PUBLIC_DOMAINS_ALL = Array.from(document.getElementById("balance-old-dp-type").options).map((option) => option.value);
+  }
+  return PUBLIC_DOMAINS_ALL;
+}
+
+// Public domains already in the balance: as old parcels (1st column) or as new parcels (1st row)
+function getUsedPublicDomains(side) {
+  const table = document.getElementById("tableau-balance").firstChild;
+  const used = new Set();
+  if (!table || !table.rows || table.rows.length === 0) {
+    return used;
+  }
+  const cells = side === "old"
+    ? Array.from(table.rows).slice(1).map((row) => row.cells[0])
+    : Array.from(table.rows[0].cells).slice(1);
+  for (const cell of cells) {
+    if (cell) {
+      used.add(cell.innerText.split(' ')[0].trim().toLowerCase());
+    }
+  }
+  return used;
+}
+
+// Only offer the public domains that are not yet in the balance (per side)
+function refreshPublicDomainSelects() {
+  const domains = getPublicDomains();
+  for (const side of ["old", "new"]) {
+    const select = document.getElementById(`balance-${side}-dp-type`);
+    const button = document.getElementById(`balance-add-${side}-dp`);
+    const used = getUsedPublicDomains(side);
+    const previous = select.value;
+    const available = domains.filter((domain) => !used.has(domain.toLowerCase()));
+
+    select.replaceChildren(...available.map((domain) => new Option(domain, domain)));
+    if (available.includes(previous)) {
+      select.value = previous;
+    }
+    select.disabled = available.length === 0;
+    button.disabled = available.length === 0;
+  }
+}
+
+function isPublicDomain(label) {
+  const key = String(label).trim().toLowerCase();
+  return getPublicDomains().some((domain) => domain.toLowerCase() === key);
+}
+
 // add old dp
 document.getElementById("balance-add-old-dp").onclick = () => {
+  const dp = document.getElementById("balance-old-dp-type").value;
+  if (!dp) {
+    return;
+  }
+
   if (document.getElementById('tableau-balance').firstChild === null) {
     document.getElementById('tableau-balance').innerHTML = `<table id="balance" style="border: solid 1pt black"><tr><td style="text-align: center; padding: 5pt; border: solid 1pt black"></tr></table>`;
   }
@@ -131,14 +188,10 @@ document.getElementById("balance-add-old-dp").onclick = () => {
   const nb_rows = tableau_balance.rows.length;
   const nb_cols = tableau_balance.rows[0].cells.length;
 
-  // check if new bf already is in balance
-  let new_bf_user_tmp = "dp";
-  let new_bf_table_tmp;
+  // a public domain type can only be used once as old parcel
   for (let i = 1; i < nb_rows; i++) {
-    new_bf_table_tmp = tableau_balance.rows[i].cells[0].innerText.split(' ')[0];
-
-    if (new_bf_user_tmp === new_bf_table_tmp) {
-      alert(`Un DP existe déjà dans la balance (ligne ${i + 1}).\n\nLa balance n'est pas mise à jour.`);
+    if (tableau_balance.rows[i].cells[0].innerText.split(' ')[0].toLowerCase() === dp.toLowerCase()) {
+      alert(`Le domaine public ${dp} existe déjà dans la balance (ligne ${i + 1}).\n\nLa balance n'est pas mise à jour.`);
       return;
     }
   }
@@ -147,12 +200,12 @@ document.getElementById("balance-add-old-dp").onclick = () => {
   let row = tableau_balance.insertRow(-1)
   let cell = row.insertCell(0)
 
-  cell.outerHTML = `<td style="text-align: right; padding: 5pt; border: solid 1pt black">dp <a href="javascript:balance_removeBF('dp', 'old')" title="supprimer le bien-fonds">[-]</a></td>`;
+  cell.outerHTML = `<td style="text-align: right; padding: 5pt; border: solid 1pt black">${dp} <a href="javascript:balance_removeBF('${dp}', 'old')" title="supprimer le bien-fonds">[-]</a></td>`;
 
   let relation;
   for (let i = 1; i < nb_cols; i++) {
     cell = row.insertCell(i);
-    relation = 'dp-' + tableau_balance.rows[0].cells[i].innerText.split(' ')[0];
+    relation = dp + '-' + tableau_balance.rows[0].cells[i].innerText.split(' ')[0];
     cell.outerHTML = `<td style="text-align: center; padding: 5pt; border: solid 1pt black"><input type="checkbox" id="${relation}" title="${relation}"></input></td>`;
   }
 };
@@ -213,6 +266,11 @@ document.getElementById("balance-add-new-bf").onclick = () => {
 
 // add new dp
 document.getElementById("balance-add-new-dp").onclick = () => {
+  const dp = document.getElementById("balance-new-dp-type").value;
+  if (!dp) {
+    return;
+  }
+
   if (document.getElementById('tableau-balance').firstChild === null) {
     document.getElementById('tableau-balance').innerHTML = `<table id="balance" style="border: solid 1pt black"><tr><td style="text-align: center; padding: 5pt; border: solid 1pt black"></tr></table>`;
   }
@@ -221,26 +279,22 @@ document.getElementById("balance-add-new-dp").onclick = () => {
   const nb_rows = tableau_balance.rows.length;
   const nb_cols = tableau_balance.rows[0].cells.length;
 
-  // check if new bf already is in balance
-  let new_bf_user_tmp = "dp";
-  let new_bf_table_tmp;
+  // a public domain type can only be used once as new parcel
   for (let i = 1; i < nb_cols; i++) {
-    new_bf_table_tmp = tableau_balance.rows[0].cells[i].innerText.split(' ')[0];
-
-    if (new_bf_user_tmp === new_bf_table_tmp) {
-      alert(`Un DP existe déjà dans la balance (colonne ${i + 1}).\n\nLa balance n'est pas mise à jour.`);
+    if (tableau_balance.rows[0].cells[i].innerText.split(' ')[0].toLowerCase() === dp.toLowerCase()) {
+      alert(`Le domaine public ${dp} existe déjà dans la balance (colonne ${i + 1}).\n\nLa balance n'est pas mise à jour.`);
       return;
     }
   }
 
   // Add new parcels
   let cell = tableau_balance.rows[0].insertCell(-1);
-  cell.outerHTML = `<td style="text-align: center; padding: 5pt; border: solid 1pt black; vertical-align: bottom;"><span style="writing-mode: tb-rl; transform: rotate(-180deg);" title="dp">dp</span> <a href="javascript:balance_removeBF('dp', 'new')" title="supprimer le bien-fonds">[-]</a></td>`;
+  cell.outerHTML = `<td style="text-align: center; padding: 5pt; border: solid 1pt black; vertical-align: bottom;"><span style="writing-mode: tb-rl; transform: rotate(-180deg);" title="${dp}">${dp}</span> <a href="javascript:balance_removeBF('${dp}', 'new')" title="supprimer le bien-fonds">[-]</a></td>`;
 
   let relation;
   for (let i = 1; i < nb_rows; i++) {
     cell = tableau_balance.rows[i].insertCell(-1);
-    relation = tableau_balance.rows[i].cells[0].innerText.split(' ')[0] + '-dp';
+    relation = tableau_balance.rows[i].cells[0].innerText.split(' ')[0] + '-' + dp;
     cell.outerHTML = `<td style="text-align: center; padding: 5pt; border: solid 1pt black"><input type="checkbox" id="${relation}" title="${relation}"></input></td>`;
   }
 };
@@ -446,6 +500,13 @@ observer.observe(ddp_section_inner, { childList: true, subtree: true });
 const tableau_balance_inner = document.getElementById('tableau-balance-container');
 observer.observe(tableau_balance_inner, { childList: true, subtree: true });
 document.addEventListener("DOMContentLoaded", updateContainerVisibility);
+
+// Update the public domain selects whenever the balance changes (add/remove, load, import, reset)
+getPublicDomains();
+new MutationObserver(refreshPublicDomainSelects).observe(
+  document.getElementById("tableau-balance"), { childList: true, subtree: true, characterData: true }
+);
+refreshPublicDomainSelects();
 
 
 function handleEnterAsClick(e, elementId) {
@@ -1256,8 +1317,8 @@ ph.check_relations = () => {
         }
       }
 
-      old_bf_is_DP = balance.rows[1].cells[0].innerText.toLocaleLowerCase().startsWith('dp');
-      new_bf_is_DP = balance.rows[0].cells[1].innerText.toLocaleLowerCase().startsWith('dp');
+      old_bf_is_DP = isPublicDomain(balance.rows[row_id].cells[0].innerText.split(' ')[0]);
+      new_bf_is_DP = isPublicDomain(balance.rows[0].cells[col_id].innerText.split(' ')[0]);
       if (sum_row === 1 && sum_col === 1 && balance.rows[row_id].cells[col_id].firstChild.checked === true && old_bf_is_DP === false && new_bf_is_DP === false) {
         // Un ancien bien-fonds est uniquement balancé dans un nouveau bien-fonds (pas divisé, pas réuni)
         error = `Le bien-fonds ${balance.rows[row_id].cells[0].innerText.split(' ')[0]} n'est pas divisé/réuni.`;
