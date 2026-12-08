@@ -1,8 +1,11 @@
 
 document.getElementById("nav-saisie-tab").onclick = () => {
   if (ph.activecadastre !== null) {
-    document.getElementById("step1").style.display = "block";
-    document.getElementById("step2").style.display = "none";
+    // reset the forms (operation type, balance, DDP), shows step 1 and hides step 2
+    ph.reset_step1();
+    ph.reset_step2();
+    // reload the plans/designations lists from the database
+    ph.loadDocsList(ph.activecadastre);
   } else {
     document.getElementById("cadastre_selector").style.display = "block";
     document.getElementById("nav-listing-tab").classList.add("disabled");
@@ -629,15 +632,20 @@ function removeOptions(selectElement) {
 
 // Choosing a cadastre sends user to step 1 display
 document.getElementById("choose_cadastre").onclick = () => {
-
-  document.getElementById("overlay").style.display = "block";
   const e = document.getElementById("cadastre_list");
   const selected_value = e.options[e.selectedIndex].value;
+  ph.loadDocsList(selected_value);
+};
+
+// Loads the plans/designations lists of a cadastre from the database and displays step 1
+ph.loadDocsList = (numcad) => {
+
+  document.getElementById("overlay").style.display = "block";
   const url = "get_docs_list?" + new URLSearchParams({
-    numcad: selected_value
+    numcad: numcad
   });
 
-  fetch(url)
+  return fetch(url)
     .then((response) => response.json())
     .then((data) => {
       let item; let element;
@@ -661,7 +669,7 @@ document.getElementById("choose_cadastre").onclick = () => {
         }
         desgn_list.append(element);
       }
-      ph.activecadastre = document.getElementById("cadastre_list").value;
+      ph.activecadastre = numcad;
       document.getElementById("cadastre_selector").style.display = "none";
       document.getElementById("step1").style.display = "block";
       const cadastre_text_tags = document.querySelectorAll(".cadastre_text");
@@ -783,6 +791,7 @@ ph.resetSubmitForm = async (div) => {
     if (ph.active_operation_id) {
       ph.loadBalance();
     }
+    ph.loadSavedPlansList();
   } else {
     document.getElementById("operation_id_title_section").hidden = true;
     document.getElementById("choose_cadastre").click();
@@ -795,6 +804,14 @@ ph.resetSubmitForm = async (div) => {
 // plan/designation status.
 ph.load_table = () => {
   document.getElementById("overlay").style.display = "block";
+
+  // Grid.js does not render into a non-empty container: drop the previous grid
+  // so that the data is fetched again from the database at each opening of the tab
+  if (ph.list_grid !== undefined) {
+    ph.list_grid.destroy();
+    ph.list_grid = undefined;
+  }
+  document.getElementById("plan-list-table").innerHTML = "";
 
   const url = "api/plans?" + new URLSearchParams({
     numcad: ph.activecadastre,
@@ -1205,6 +1222,7 @@ ph.reset_step1 = () => {
   // Reset form div
   document.getElementById("operation_id_title_section").hidden = true;
   document.getElementById("operation_id_title").innerText = "";
+  document.getElementById("saved-plans-section").hidden = true;
   document.getElementById("step2").style.display = "none";
   document.getElementById("input-continuation-checkbox").checked = false;
   document.getElementById("operation-continue-section").hidden = true;
@@ -1231,6 +1249,78 @@ ph.reset_step2 = () => {
   document.getElementById("ddp-immatriculation").checked = true;
   document.getElementById("ddp-section").innerHTML = "";
   document.getElementById("tableau-balance").innerHTML = "";
+  document.getElementById("saved-plans-select").innerHTML = "";
+}
+
+
+// Fills the select with the plans having the same plan number as the current one
+// (other index / scale) which already have a balance / DDP.
+ph.loadSavedPlansList = () => {
+  const section = document.getElementById("saved-plans-section");
+  const select = document.getElementById("saved-plans-select");
+  select.innerHTML = "";
+  section.hidden = true;
+
+  if (!ph.active_operation_id) {
+    return;
+  }
+
+  fetch("saved_balances?" + new URLSearchParams({ operation_id: ph.active_operation_id }))
+    .then((response) => response.json())
+    .then((data) => {
+      if (!Array.isArray(data) || data.length === 0) {
+        return;
+      }
+
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.innerText = "— Choisir un plan —";
+      select.append(placeholder);
+
+      for (const item of data) {
+        const option = document.createElement("option");
+        option.value = item.operation_id;
+        option.innerText = item.plan_link;
+        select.append(option);
+      }
+
+      section.hidden = false;
+    })
+    .catch((err) => {
+      alert("Une erreur est survenue dans le chargement des plans déjà saisis.\nVeuillez contacter l'administrateur.\n\n" + String(err));
+    });
+}
+
+// Displays the balance + DDP of the selected plan in the current form (they are saved
+// for the current plan only when clicking on "Enregistrer")
+document.getElementById("saved-plans-select").onchange = (e) => {
+  const operation_id = e.target.value;
+  if (!operation_id) {
+    return;
+  }
+
+  const has_data = document.getElementById("tableau-balance").innerHTML.trim() !== ""
+    || document.getElementById("ddp-section").innerHTML.trim() !== "";
+  const plan_link = e.target.options[e.target.selectedIndex].innerText;
+  if (has_data && !confirm(`La balance et les DDP affichés vont être remplacés par ceux du plan ${plan_link}.\n\nContinuer ?`)) {
+    e.target.value = "";
+    return;
+  }
+
+  fetch(`api/balance/${operation_id}`)
+    .then((response) => response.json())
+    .then((data) => {
+      document.getElementById("tableau-balance").innerHTML = data.balance ? ph.buildHTMLTable(data.balance) : "";
+      document.getElementById("ddp-section").innerHTML = "";
+      let bf;
+      for (const elem of data.ddp) {
+        bf = elem.relation.split("-");
+        ph.createNewHTMLddp(bf[1], bf[0], elem.immatriculation);
+      }
+    })
+    .catch((err) => {
+      alert(`Une erreur est survenue dans le chargement de la balance du plan ${plan_link}.\nVeuillez contacter l'administrateur.\n\n` + String(err));
+    });
 }
 
 
