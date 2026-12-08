@@ -221,12 +221,17 @@ def submit_saisie(request):
         if not OtherOperation.objects.filter(operation=other.operation, type=other.type).exists():
             other.save()
 
+    if data["ppe_check"] is True:
+        other = OtherOperation(operation=op, type=5)
+        if not OtherOperation.objects.filter(operation=other.operation, type=other.type).exists():
+            other.save()
+
     if data["other_check"] is True:
         other = OtherOperation(operation=op, type=4)
         if not OtherOperation.objects.filter(operation=other.operation, type=other.type).exists():
             other.save()
 
-    if data["cad_check"] is True:
+    if data["cad_check"] is True or data["ppe_check"] is True:
         state = State.objects.get(pk=4)
     else:
         state = State.objects.get(pk=2)

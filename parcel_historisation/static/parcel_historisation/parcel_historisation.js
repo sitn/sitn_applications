@@ -725,7 +725,7 @@ document.getElementById("submit-form").onclick = () => {
   document.getElementById("overlay").style.display = "block";
 
   // check that at least one option is selected
-  if ((document.getElementById("div_check").checked || document.getElementById("cad_check").checked || document.getElementById("serv_check").checked || document.getElementById("art35_check").checked || document.getElementById("other_check").checked || document.getElementById("delayed_check").checked) === false) {
+  if ((document.getElementById("div_check").checked || document.getElementById("cad_check").checked || document.getElementById("ppe_check").checked || document.getElementById("serv_check").checked || document.getElementById("art35_check").checked || document.getElementById("other_check").checked || document.getElementById("delayed_check").checked) === false) {
     ph.showErrorMessage(title="Erreur !", body="❌ La tâche n'a été exécutée.<br>Sélectionner un type d'affaire.");
     document.getElementById("overlay").style.display = "none";
     return;
@@ -738,6 +738,7 @@ document.getElementById("submit-form").onclick = () => {
     id: document.getElementById("plan_list").value,
     div_check: document.getElementById("div_check").checked,
     cad_check: document.getElementById("cad_check").checked,
+    ppe_check: document.getElementById("ppe_check").checked,
     serv_check: document.getElementById("serv_check").checked,
     art35_check: document.getElementById("art35_check").checked,
     other_check: document.getElementById("other_check").checked,
@@ -749,7 +750,7 @@ document.getElementById("submit-form").onclick = () => {
 
 
   // A delayed plan can only be delayed, nothing else can be done
-  if (delayed_check === true && (params["div_check"] === true || params["cad_check"] === true || params["serv_check"] === true || params["art35_check"] === true || params["other_check"] === true || params["complement"].length > 0)) {
+  if (delayed_check === true && (params["div_check"] === true || params["cad_check"] === true || params["ppe_check"] === true || params["serv_check"] === true || params["art35_check"] === true || params["other_check"] === true || params["complement"].length > 0)) {
     let text = "Une désignation ou un plan retardé ne permet pas d'enregistrer d'autres informations";
     text += "\n\nSeul le retard est enregistré. De plus, il faudra procéder via l'interface de contrôle."
     if (confirm(text) == false) {
@@ -1057,6 +1058,7 @@ ph.showDetail = (id, plan_link) => {
       const operations = data.operation_types;
       const div = (operations.div_check === true) ? "icon-check" : "icon-cross";
       const cad = (operations.cad_check === true) ? "icon-check" : "icon-cross";
+      const ppe = (operations.ppe_check === true) ? "icon-check" : "icon-cross";
       const serv = (operations.serv_check === true) ? "icon-check" : "icon-cross";
       const art = (operations.art35_check === true) ? "icon-check" : "icon-cross";
       const autre = (operations.other_check === true) ? "icon-check" : "icon-cross";
@@ -1073,6 +1075,7 @@ ph.showDetail = (id, plan_link) => {
         <tr><td>Fichier désignation</td><td>${data.designation_name}</td></tr>
         <tr><td>Division / réunion</td><td><svg><use href="#${div}"/></svg><span style="float:right;">${compl_div}</span></td></tr>
         <tr><td>Cadastration, nature, etc.</td><td><svg><use href="#${cad}"/></svg></td></tr>
+        <tr><td>PPE</td><td><svg><use href="#${ppe}"/></svg></td></tr>
         <tr><td>Servitude</td><td><svg><use href="#${serv}"/></svg></td></tr>
         <tr><td>art. 35</td><td><svg><use href="#${art}"/></svg></td></tr>
         <tr><td>Autre</td><td><svg><use href="#${autre}"/></svg></td></tr>
@@ -1174,6 +1177,7 @@ ph.initialize_form = () => {
     document.getElementById("delayed_check").checked = false;
     document.getElementById("div_check").checked = false;
     document.getElementById("cad_check").checked = false;
+    document.getElementById("ppe_check").checked = false;
     document.getElementById("serv_check").checked = false;
     document.getElementById("art35_check").checked = false;
     document.getElementById("other_check").checked = false;
@@ -1215,6 +1219,7 @@ ph.reset_step1 = () => {
   document.getElementById("delayed_check").checked = false;
   document.getElementById("div_check").checked = false;
   document.getElementById("cad_check").checked = false;
+  document.getElementById("ppe_check").checked = false;
   document.getElementById("serv_check").checked = false;
   document.getElementById("art35_check").checked = false;
   document.getElementById("other_check").checked = false;
@@ -1597,6 +1602,7 @@ ph.loadOperation = async (plan_link) => {
       // update form operation-type + comment
       document.getElementById("div_check").checked = data.operation_types.div_check;
       document.getElementById("cad_check").checked = data.operation_types.cad_check;
+      document.getElementById("ppe_check").checked = data.operation_types.ppe_check;
       document.getElementById("serv_check").checked = data.operation_types.serv_check;
       document.getElementById("art35_check").checked = data.operation_types.art35_check;
       document.getElementById("other_check").checked = data.operation_types.other_check;
