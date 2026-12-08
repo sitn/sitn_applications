@@ -1,8 +1,11 @@
 
 document.getElementById("nav-saisie-tab").onclick = () => {
   if (ph.activecadastre !== null) {
-    document.getElementById("step1").style.display = "block";
-    document.getElementById("step2").style.display = "none";
+    // reset the forms (operation type, balance, DDP), shows step 1 and hides step 2
+    ph.reset_step1();
+    ph.reset_step2();
+    // reload the plans/designations lists from the database
+    ph.loadDocsList(ph.activecadastre);
   } else {
     document.getElementById("cadastre_selector").style.display = "block";
     document.getElementById("nav-listing-tab").classList.add("disabled");
@@ -67,9 +70,38 @@ document.getElementById("load-infolica").onclick = () => {
   ph.setCadastreListeBalance();
 };
 
+// Optional index letter of a parcel (A-Z, stored in uppercase): when an index is set,
+// the series is blocked to 1 so that the index is not propagated to several parcels
+// serie_id is optional (DDP fields have no series)
+function setupBFIndex(index_id, serie_id = null) {
+  const index_input = document.getElementById(index_id);
+  const serie_input = serie_id ? document.getElementById(serie_id) : null;
+  index_input.oninput = () => {
+    index_input.value = index_input.value.replace(/[^a-zA-Z]/g, "").slice(0, 1).toUpperCase();
+    if (serie_input === null) {
+      return;
+    }
+    if (index_input.value) {
+      serie_input.value = 1;
+      serie_input.disabled = true;
+    } else {
+      serie_input.disabled = false;
+    }
+  };
+}
+function resetBFIndex(index_id, serie_id) {
+  document.getElementById(index_id).value = "";
+  document.getElementById(serie_id).disabled = false;
+  document.getElementById(serie_id).value = 1;
+}
+setupBFIndex("balance-old-bf-index", "balance-old-bf-serie");
+setupBFIndex("balance-new-bf-index", "balance-new-bf-serie");
+
 document.getElementById("balance-add-old-bf").onclick = () => {
   let balance_old_bf = document.getElementById("balance-old-bf").value;
-  const balance_old_bf_serie = Number(document.getElementById("balance-old-bf-serie").value);
+  const balance_old_bf_index = document.getElementById("balance-old-bf-index").value.trim().toUpperCase();
+  // with an index, only one parcel at a time
+  const balance_old_bf_serie = balance_old_bf_index ? 1 : (Number(document.getElementById("balance-old-bf-serie").value) || 1);
   const selected_cadastre = document.getElementById("cadastre-list-balance").value;
 
   if (!balance_old_bf && typeof balance_old_bf !== 'number') {
@@ -89,7 +121,7 @@ document.getElementById("balance-add-old-bf").onclick = () => {
   let old_bf_user_tmp;
   let old_bf_table_tmp;
   for (let j = 0; j < balance_old_bf_serie; j++) {
-    old_bf_user_tmp = selected_cadastre + "_" + (balance_old_bf + j);
+    old_bf_user_tmp = selected_cadastre + "_" + (balance_old_bf + j) + balance_old_bf_index;
     for (let i = 1; i < nb_rows; i++) {
       old_bf_table_tmp = tableau_balance.rows[i].cells[0].innerHTML.split(' ')[0];
 
@@ -102,15 +134,17 @@ document.getElementById("balance-add-old-bf").onclick = () => {
 
   // Add old parcels
   let relation;
+  let old_bf_label;
   for (let j = 0; j < balance_old_bf_serie; j++) {
     let row = tableau_balance.insertRow(-1);
     let cell = row.insertCell(0);
+    old_bf_label = `${selected_cadastre}_${balance_old_bf}${balance_old_bf_index}`;
 
-    cell.outerHTML = '<td style="text-align: right; padding: 5pt; border: solid 1pt black">' + selected_cadastre + '_' + balance_old_bf + ` <a href="javascript:balance_removeBF('${selected_cadastre}_${balance_old_bf}', 'old')" title="supprimer le bien-fonds">[-]</a></td>`;
+    cell.outerHTML = '<td style="text-align: right; padding: 5pt; border: solid 1pt black">' + old_bf_label + ` <a href="javascript:balance_removeBF('${old_bf_label}', 'old')" title="supprimer le bien-fonds">[-]</a></td>`;
 
     for (let i = 1; i < nb_cols; i++) {
       cell = row.insertCell(i);
-      relation = selected_cadastre + '_' + balance_old_bf + '-' + tableau_balance.rows[0].cells[i].innerText.split(' ')[0];
+      relation = old_bf_label + '-' + tableau_balance.rows[0].cells[i].innerText.split(' ')[0];
       cell.outerHTML = `<td style="text-align: center; padding: 5pt; border: solid 1pt black"><input type="checkbox" id="${relation}" title="${relation}"></input></td>`;
     }
 
@@ -118,7 +152,7 @@ document.getElementById("balance-add-old-bf").onclick = () => {
   }
 
   document.getElementById("balance-old-bf").value = '';
-  document.getElementById("balance-old-bf-serie").value = 1;
+  resetBFIndex("balance-old-bf-index", "balance-old-bf-serie");
 };
 
 // public domains (DP, DPcom, DomCFF, ...): list given by the server in the select options
@@ -212,7 +246,9 @@ document.getElementById("balance-add-old-dp").onclick = () => {
 
 document.getElementById("balance-add-new-bf").onclick = () => {
   let balance_new_bf = document.getElementById("balance-new-bf").value;
-  const balance_new_bf_serie = Number(document.getElementById("balance-new-bf-serie").value);
+  const balance_new_bf_index = document.getElementById("balance-new-bf-index").value.trim().toUpperCase();
+  // with an index, only one parcel at a time
+  const balance_new_bf_serie = balance_new_bf_index ? 1 : (Number(document.getElementById("balance-new-bf-serie").value) || 1);
   const selected_cadastre = document.getElementById("cadastre-list-balance").value;
 
   if (!balance_new_bf && typeof balance_new_bf !== 'number') {
@@ -233,7 +269,7 @@ document.getElementById("balance-add-new-bf").onclick = () => {
   let new_bf_user_tmp;
   let new_bf_table_tmp;
   for (let j = 0; j < balance_new_bf_serie; j++) {
-    new_bf_user_tmp = selected_cadastre + "_" + (balance_new_bf + j);
+    new_bf_user_tmp = selected_cadastre + "_" + (balance_new_bf + j) + balance_new_bf_index;
     for (let i = 1; i < nb_cols; i++) {
       new_bf_table_tmp = tableau_balance.rows[0].cells[i].innerHTML.split(' ')[0];
 
@@ -246,14 +282,16 @@ document.getElementById("balance-add-new-bf").onclick = () => {
 
   // Add new parcels
   let relation;
+  let new_bf_label;
   for (let j = 0; j < balance_new_bf_serie; j++) {
     let cell = tableau_balance.rows[0].insertCell(-1);
+    new_bf_label = `${selected_cadastre}_${balance_new_bf}${balance_new_bf_index}`;
 
-    cell.outerHTML = '<td style="text-align: center; padding: 5pt; border: solid 1pt black; vertical-align: bottom;"><span style="writing-mode: tb-rl; transform: rotate(-180deg);" title="' + selected_cadastre + '_' + balance_new_bf + '">' + selected_cadastre + '_' + balance_new_bf + '</span>' + ` <a href="javascript:balance_removeBF('${selected_cadastre}_${balance_new_bf}', 'new')" title="supprimer le bien-fonds">[-]</a></td>`;
+    cell.outerHTML = '<td style="text-align: center; padding: 5pt; border: solid 1pt black; vertical-align: bottom;"><span style="writing-mode: tb-rl; transform: rotate(-180deg);" title="' + new_bf_label + '">' + new_bf_label + '</span>' + ` <a href="javascript:balance_removeBF('${new_bf_label}', 'new')" title="supprimer le bien-fonds">[-]</a></td>`;
 
     for (let i = 1; i < nb_rows; i++) {
       cell = tableau_balance.rows[i].insertCell(-1);
-      relation = tableau_balance.rows[i].cells[0].innerText.split(' ')[0] + '-' + selected_cadastre + '_' + balance_new_bf;
+      relation = tableau_balance.rows[i].cells[0].innerText.split(' ')[0] + '-' + new_bf_label;
       cell.outerHTML = `<td style="text-align: center; padding: 5pt; border: solid 1pt black"><input type="checkbox" id="${relation}" title="${relation}"></input></td>`;
     }
 
@@ -261,7 +299,7 @@ document.getElementById("balance-add-new-bf").onclick = () => {
   }
 
   document.getElementById("balance-new-bf").value = '';
-  document.getElementById("balance-new-bf-serie").value = 1;
+  resetBFIndex("balance-new-bf-index", "balance-new-bf-serie");
 };
 
 // add new dp
@@ -395,9 +433,17 @@ function downloadBalanceExcel() {
 }
 
 
+setupBFIndex("ddp-index");
+setupBFIndex("ddp-base-index");
+
 document.getElementById("create-ddp").onclick = () => {
   const ddp_number = Number(document.getElementById("ddp-number").value);
   const ddp_base_number = Number(document.getElementById("ddp-base-number").value);
+  // optional index letters (A-Z, uppercase)
+  const ddp_index = document.getElementById("ddp-index").value.trim().toUpperCase();
+  const ddp_base_index = document.getElementById("ddp-base-index").value.trim().toUpperCase();
+  const ddp_label = `${ddp_number}${ddp_index}`;
+  const ddp_base_label = `${ddp_base_number}${ddp_base_index}`;
 
   // check for no-empty fields
   if (!(ddp_number && ddp_base_number)) {
@@ -407,17 +453,18 @@ document.getElementById("create-ddp").onclick = () => {
 
   // check that ddp_number > ddp_base_number
   if (ddp_number < ddp_base_number) {
-    if (!confirm(`Le DDP est-il défini sur un bien-fonds avec un numéro plus élevé ?\n\nDDP: ${ddp_number}\nBien-fonds de base: ${ddp_base_number}`)) {
+    if (!confirm(`Le DDP est-il défini sur un bien-fonds avec un numéro plus élevé ?\n\nDDP: ${ddp_label}\nBien-fonds de base: ${ddp_base_label}`)) {
       return;
     };
   }
-  if (ddp_number === ddp_base_number) {
+  // same number and same index (e.g. DDP 1234A on parcel 1234 is allowed)
+  if (ddp_label === ddp_base_label) {
     alert(`Le numéro de DDP et le numéro du bien-fonds de base sont identiques. La saisie n'est pas ajoutée à la liste.`);
     return;
   }
 
-  const ddp = [ph.activecadastre, ddp_number].join("_");
-  const base = [ph.activecadastre, ddp_base_number].join("_");
+  const ddp = [ph.activecadastre, ddp_label].join("_");
+  const base = [ph.activecadastre, ddp_base_label].join("_");
   const immatriculation = document.getElementById("ddp-immatriculation").checked;
   ph.createNewHTMLddp(ddp, base, immatriculation);
 }
@@ -646,15 +693,20 @@ function removeOptions(selectElement) {
 
 // Choosing a cadastre sends user to step 1 display
 document.getElementById("choose_cadastre").onclick = () => {
-
-  document.getElementById("overlay").style.display = "block";
   const e = document.getElementById("cadastre_list");
   const selected_value = e.options[e.selectedIndex].value;
+  ph.loadDocsList(selected_value);
+};
+
+// Loads the plans/designations lists of a cadastre from the database and displays step 1
+ph.loadDocsList = (numcad) => {
+
+  document.getElementById("overlay").style.display = "block";
   const url = "get_docs_list?" + new URLSearchParams({
-    numcad: selected_value
+    numcad: numcad
   });
 
-  fetch(url)
+  return fetch(url)
     .then((response) => response.json())
     .then((data) => {
       let item; let element;
@@ -678,7 +730,7 @@ document.getElementById("choose_cadastre").onclick = () => {
         }
         desgn_list.append(element);
       }
-      ph.activecadastre = document.getElementById("cadastre_list").value;
+      ph.activecadastre = numcad;
       document.getElementById("cadastre_selector").style.display = "none";
       document.getElementById("step1").style.display = "block";
       const cadastre_text_tags = document.querySelectorAll(".cadastre_text");
@@ -734,7 +786,7 @@ document.getElementById("submit-form").onclick = () => {
   document.getElementById("overlay").style.display = "block";
 
   // check that at least one option is selected
-  if ((document.getElementById("div_check").checked || document.getElementById("cad_check").checked || document.getElementById("serv_check").checked || document.getElementById("art35_check").checked || document.getElementById("other_check").checked || document.getElementById("delayed_check").checked) === false) {
+  if ((document.getElementById("div_check").checked || document.getElementById("cad_check").checked || document.getElementById("ppe_check").checked || document.getElementById("serv_check").checked || document.getElementById("art35_check").checked || document.getElementById("other_check").checked || document.getElementById("delayed_check").checked) === false) {
     ph.showErrorMessage(title="Erreur !", body="❌ La tâche n'a été exécutée.<br>Sélectionner un type d'affaire.");
     document.getElementById("overlay").style.display = "none";
     return;
@@ -747,6 +799,7 @@ document.getElementById("submit-form").onclick = () => {
     id: document.getElementById("plan_list").value,
     div_check: document.getElementById("div_check").checked,
     cad_check: document.getElementById("cad_check").checked,
+    ppe_check: document.getElementById("ppe_check").checked,
     serv_check: document.getElementById("serv_check").checked,
     art35_check: document.getElementById("art35_check").checked,
     other_check: document.getElementById("other_check").checked,
@@ -758,7 +811,7 @@ document.getElementById("submit-form").onclick = () => {
 
 
   // A delayed plan can only be delayed, nothing else can be done
-  if (delayed_check === true && (params["div_check"] === true || params["cad_check"] === true || params["serv_check"] === true || params["art35_check"] === true || params["other_check"] === true || params["complement"].length > 0)) {
+  if (delayed_check === true && (params["div_check"] === true || params["cad_check"] === true || params["ppe_check"] === true || params["serv_check"] === true || params["art35_check"] === true || params["other_check"] === true || params["complement"].length > 0)) {
     let text = "Une désignation ou un plan retardé ne permet pas d'enregistrer d'autres informations";
     text += "\n\nSeul le retard est enregistré. De plus, il faudra procéder via l'interface de contrôle."
     if (confirm(text) == false) {
@@ -800,6 +853,7 @@ ph.resetSubmitForm = async (div) => {
     if (ph.active_operation_id) {
       ph.loadBalance();
     }
+    ph.loadSavedPlansList();
   } else {
     document.getElementById("operation_id_title_section").hidden = true;
     document.getElementById("choose_cadastre").click();
@@ -812,6 +866,14 @@ ph.resetSubmitForm = async (div) => {
 // plan/designation status.
 ph.load_table = () => {
   document.getElementById("overlay").style.display = "block";
+
+  // Grid.js does not render into a non-empty container: drop the previous grid
+  // so that the data is fetched again from the database at each opening of the tab
+  if (ph.list_grid !== undefined) {
+    ph.list_grid.destroy();
+    ph.list_grid = undefined;
+  }
+  document.getElementById("plan-list-table").innerHTML = "";
 
   const url = "api/plans?" + new URLSearchParams({
     numcad: ph.activecadastre,
@@ -948,7 +1010,7 @@ ph.createNewHTMLddp = (ddp, base, immatriculation = true) => {
 
   for (const elem of ddp_section.children) {
     if (ddp_span_id === elem.id) {
-      alert(`Le DDP a déjà été saisi dans la liste.\n\n${[ph.activecadastre, ddp_number].join("_")}/${[ph.activecadastre, ddp_base_number].join("_")}`)
+      alert(`Le DDP a déjà été saisi dans la liste.\n\n${ddp}/${base}`)
       return;
     }
   }
@@ -1057,6 +1119,7 @@ ph.showDetail = (id, plan_link) => {
       const operations = data.operation_types;
       const div = (operations.div_check === true) ? "icon-check" : "icon-cross";
       const cad = (operations.cad_check === true) ? "icon-check" : "icon-cross";
+      const ppe = (operations.ppe_check === true) ? "icon-check" : "icon-cross";
       const serv = (operations.serv_check === true) ? "icon-check" : "icon-cross";
       const art = (operations.art35_check === true) ? "icon-check" : "icon-cross";
       const autre = (operations.other_check === true) ? "icon-check" : "icon-cross";
@@ -1073,6 +1136,7 @@ ph.showDetail = (id, plan_link) => {
         <tr><td>Fichier désignation</td><td>${data.designation_name}</td></tr>
         <tr><td>Division / réunion</td><td><svg><use href="#${div}"/></svg><span style="float:right;">${compl_div}</span></td></tr>
         <tr><td>Cadastration, nature, etc.</td><td><svg><use href="#${cad}"/></svg></td></tr>
+        <tr><td>PPE</td><td><svg><use href="#${ppe}"/></svg></td></tr>
         <tr><td>Servitude</td><td><svg><use href="#${serv}"/></svg></td></tr>
         <tr><td>art. 35</td><td><svg><use href="#${art}"/></svg></td></tr>
         <tr><td>Autre</td><td><svg><use href="#${autre}"/></svg></td></tr>
@@ -1174,6 +1238,7 @@ ph.initialize_form = () => {
     document.getElementById("delayed_check").checked = false;
     document.getElementById("div_check").checked = false;
     document.getElementById("cad_check").checked = false;
+    document.getElementById("ppe_check").checked = false;
     document.getElementById("serv_check").checked = false;
     document.getElementById("art35_check").checked = false;
     document.getElementById("other_check").checked = false;
@@ -1215,6 +1280,7 @@ ph.reset_step1 = () => {
   document.getElementById("delayed_check").checked = false;
   document.getElementById("div_check").checked = false;
   document.getElementById("cad_check").checked = false;
+  document.getElementById("ppe_check").checked = false;
   document.getElementById("serv_check").checked = false;
   document.getElementById("art35_check").checked = false;
   document.getElementById("other_check").checked = false;
@@ -1222,6 +1288,7 @@ ph.reset_step1 = () => {
   // Reset form div
   document.getElementById("operation_id_title_section").hidden = true;
   document.getElementById("operation_id_title").innerText = "";
+  document.getElementById("saved-plans-section").hidden = true;
   document.getElementById("step2").style.display = "none";
   document.getElementById("input-continuation-checkbox").checked = false;
   document.getElementById("operation-continue-section").hidden = true;
@@ -1237,15 +1304,89 @@ ph.reset_step2 = () => {
   document.getElementById("operation_id_title").value = "";
   document.getElementById("no_infolica").value = "";
   document.getElementById("balance-old-bf").value = "";
-  document.getElementById("balance-old-bf-serie").value = "";
+  resetBFIndex("balance-old-bf-index", "balance-old-bf-serie");
   document.getElementById("balance-new-bf").value = "";
-  document.getElementById("balance-new-bf-serie").value = "";
+  resetBFIndex("balance-new-bf-index", "balance-new-bf-serie");
   document.getElementById("input-balance-from-file").value = "";
   document.getElementById("ddp-number").value = "";
+  document.getElementById("ddp-index").value = "";
   document.getElementById("ddp-base-number").value = "";
+  document.getElementById("ddp-base-index").value = "";
   document.getElementById("ddp-immatriculation").checked = true;
   document.getElementById("ddp-section").innerHTML = "";
   document.getElementById("tableau-balance").innerHTML = "";
+  document.getElementById("saved-plans-select").innerHTML = "";
+}
+
+
+// Fills the select with the plans having the same plan number as the current one
+// (other index / scale) which already have a balance / DDP.
+ph.loadSavedPlansList = () => {
+  const section = document.getElementById("saved-plans-section");
+  const select = document.getElementById("saved-plans-select");
+  select.innerHTML = "";
+  section.hidden = true;
+
+  if (!ph.active_operation_id) {
+    return;
+  }
+
+  fetch("saved_balances?" + new URLSearchParams({ operation_id: ph.active_operation_id }))
+    .then((response) => response.json())
+    .then((data) => {
+      if (!Array.isArray(data) || data.length === 0) {
+        return;
+      }
+
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.innerText = "— Choisir un plan —";
+      select.append(placeholder);
+
+      for (const item of data) {
+        const option = document.createElement("option");
+        option.value = item.operation_id;
+        option.innerText = item.plan_link;
+        select.append(option);
+      }
+
+      section.hidden = false;
+    })
+    .catch((err) => {
+      alert("Une erreur est survenue dans le chargement des plans déjà saisis.\nVeuillez contacter l'administrateur.\n\n" + String(err));
+    });
+}
+
+// Displays the balance + DDP of the selected plan in the current form (they are saved
+// for the current plan only when clicking on "Enregistrer")
+document.getElementById("saved-plans-select").onchange = (e) => {
+  const operation_id = e.target.value;
+  if (!operation_id) {
+    return;
+  }
+
+  const has_data = document.getElementById("tableau-balance").innerHTML.trim() !== ""
+    || document.getElementById("ddp-section").innerHTML.trim() !== "";
+  const plan_link = e.target.options[e.target.selectedIndex].innerText;
+  if (has_data && !confirm(`La balance et les DDP affichés vont être remplacés par ceux du plan ${plan_link}.\n\nContinuer ?`)) {
+    e.target.value = "";
+    return;
+  }
+
+  fetch(`api/balance/${operation_id}`)
+    .then((response) => response.json())
+    .then((data) => {
+      document.getElementById("tableau-balance").innerHTML = data.balance ? ph.buildHTMLTable(data.balance) : "";
+      document.getElementById("ddp-section").innerHTML = "";
+      let bf;
+      for (const elem of data.ddp) {
+        bf = elem.relation.split("-");
+        ph.createNewHTMLddp(bf[1], bf[0], elem.immatriculation);
+      }
+    })
+    .catch((err) => {
+      alert(`Une erreur est survenue dans le chargement de la balance du plan ${plan_link}.\nVeuillez contacter l'administrateur.\n\n` + String(err));
+    });
 }
 
 
@@ -1339,8 +1480,8 @@ ph.check_relations = () => {
     candidat = balance.rows[row_id].cells[0].innerText;
     if (candidat.includes('_')) {
       candidat = candidat.split(' ')[0].split('_');
-      if (old_bf[candidat[0]] && Number(candidat[1]) < old_bf[candidat[0]]) continue
-      old_bf[candidat[0]] = Number(candidat[1]);
+      if (old_bf[candidat[0]] && parseInt(candidat[1], 10) < old_bf[candidat[0]]) continue
+      old_bf[candidat[0]] = parseInt(candidat[1], 10);
     }
   }
 
@@ -1349,8 +1490,8 @@ ph.check_relations = () => {
     candidat = balance.rows[0].cells[col_id].innerText;
     if (candidat.includes('_')) {
       candidat = candidat.split(' ')[0].split('_');
-      if (new_bf[candidat[0]] && Number(candidat[1]) > new_bf[candidat[0]]) continue
-      new_bf[candidat[0]] = Number(candidat[1]);
+      if (new_bf[candidat[0]] && parseInt(candidat[1], 10) > new_bf[candidat[0]]) continue
+      new_bf[candidat[0]] = parseInt(candidat[1], 10);
     }
   }
 
@@ -1522,6 +1663,7 @@ ph.loadOperation = async (plan_link) => {
       // update form operation-type + comment
       document.getElementById("div_check").checked = data.operation_types.div_check;
       document.getElementById("cad_check").checked = data.operation_types.cad_check;
+      document.getElementById("ppe_check").checked = data.operation_types.ppe_check;
       document.getElementById("serv_check").checked = data.operation_types.serv_check;
       document.getElementById("art35_check").checked = data.operation_types.art35_check;
       document.getElementById("other_check").checked = data.operation_types.other_check;
