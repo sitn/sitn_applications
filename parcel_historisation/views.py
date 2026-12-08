@@ -19,8 +19,17 @@ import datetime
 import re
 
 from parcel_historisation.models import Plan, Operation, OtherOperation, State, DivisonReunion, Balance
+from parcel_historisation.models import PUBLIC_DOMAINS
 from parcel_historisation.models import VBalanceSourceNoDest, VBalanceDestNoSource
 from parcel_historisation.serializers import PlanSerializer, OperationSerializer, BalanceSerializer
+
+# lower-case name -> name stored in DB ("dpcom" -> "DPcom")
+_PUBLIC_DOMAINS_BY_KEY = {name.lower(): name for name in PUBLIC_DOMAINS}
+
+
+def _public_domain(label):
+    """Return the stored name of a public domain (case-insensitive), or None if the label is not one."""
+    return _PUBLIC_DOMAINS_BY_KEY.get(str(label).strip().lower())
 
 
 class PlanViewSet(viewsets.ReadOnlyModelViewSet):
@@ -59,7 +68,10 @@ def index(request):
     if not request.user.has_perm("parcel_historisation.view_designation"):
         raise PermissionDenied
 
-    context = {"infolica_api_url": settings.INTRANET_PROXY.get("infolica_api_url")}
+    context = {
+        "infolica_api_url": settings.INTRANET_PROXY.get("infolica_api_url"),
+        "public_domains": PUBLIC_DOMAINS,
+    }
 
     return HttpResponse(template.render(context, request))
 
@@ -254,10 +266,14 @@ PARCEL_LABEL_RE = re.compile(r"^(\d+)_(\d+)([A-Za-z]?)$")
 
 
 def _normalize_parcel(label):
-    """Strip the label, store the index letter in uppercase ("14_1234a" -> "14_1234A"), DP/RP in uppercase."""
+    """Strip the label, store the index letter in uppercase ("14_1234a" -> "14_1234A"),
+    public domains with their reference name ("dpcom" -> "DPcom") and RP in uppercase."""
     label = str(label).strip()
-    if label.upper() in ("DP", "RP"):
-        return label.upper()
+    domain = _public_domain(label)
+    if domain is not None:
+        return domain
+    if label.upper() == "RP":
+        return "RP"
     match = PARCEL_LABEL_RE.match(label)
     if match:
         return f"{match.group(1)}_{match.group(2)}{match.group(3).upper()}"
@@ -265,7 +281,7 @@ def _normalize_parcel(label):
 
 
 def _parcel_sort_key(label):
-    """Sort by cadastre, number, index (no index first); other labels (DP, RP, ...) at the end."""
+    """Sort by cadastre, number, index (no index first); other labels (public domains, RP) at the end."""
     match = PARCEL_LABEL_RE.match(str(label))
     if match:
         return (0, int(match.group(1)), int(match.group(2)), match.group(3).upper(), str(label))
@@ -372,12 +388,8 @@ def submit_balance(request):
             balance = Balance()
             rel = relation.split("-")
 
-            # control if dp is in old/new parcel of relation, index letter in uppercase
-            for i, parcel in enumerate(rel):
-                if "dp" in parcel.lower():
-                    rel[i] = "DP"
-                else:
-                    rel[i] = _normalize_parcel(parcel)
+            # public domains (DP, DPcom, DomCFF, ...) with their reference name, index letter in uppercase
+            rel = [_normalize_parcel(parcel) for parcel in rel]
 
             balance.source = rel[0]
             balance.destination = rel[1]
@@ -503,7 +515,7 @@ def balance_file_upload(request):
 
     # Only the following format is accepted:
     # - sheet "Balance": old parcels in column A from row 2, new parcels in row 1 from column B,
-    #   cells with a value = relation, labels "<cadastre>_<number>", "DP" or "RP"
+    #   cells with a value = relation, labels "<cadastre>_<number>", a public domain (DP, DPcom, ...) or "RP"
     # - optional sheet "DDP": Statut | DDP | Bien-fonds de base, from row 2
     try:
         wb = load_workbook(filename=BytesIO(file.read()))
@@ -523,9 +535,9 @@ def balance_file_upload(request):
     invalid_labels = []
 
     def _normalize(value):
-        """Return the parcel label as displayed in the frontend ("<cadastre>_<number>[A-Z]", "DP", "RP")."""
+        """Return the parcel label as displayed in the frontend ("<cadastre>_<number>[A-Z]", public domain, "RP")."""
         label = _normalize_parcel(value)
-        if label not in ("DP", "RP") and not PARCEL_LABEL_RE.match(label):
+        if label != "RP" and label not in PUBLIC_DOMAINS and not PARCEL_LABEL_RE.match(label):
             invalid_labels.append(label)
         return label
 
@@ -562,7 +574,10 @@ def balance_file_upload(request):
     if invalid_labels:
         return JsonResponse(
             {
-                "error": "Numéros de bien-fonds invalides (format attendu : <cadastre>_<numéro> avec un index facultatif A-Z, DP ou RP) : "
+                "error": "Numéros de bien-fonds invalides (format attendu : <cadastre>_<numéro> avec un index facultatif A-Z, "
+                "RP ou un domaine public : "
+                + ", ".join(PUBLIC_DOMAINS)
+                + ") : "
                 + ", ".join(sorted(set(invalid_labels)))
             },
             status=400,
