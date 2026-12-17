@@ -2,7 +2,7 @@ from django.conf import settings
 from django.contrib.auth.decorators import permission_required
 from django.forms.models import model_to_dict
 from django.core.exceptions import PermissionDenied
-from django.http import FileResponse, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.template import loader
 from rest_framework import viewsets, filters
 from rest_framework.decorators import api_view, parser_classes
@@ -18,7 +18,7 @@ import pathlib
 import datetime
 import re
 
-from parcel_historisation.models import Plan, Operation, OtherOperation, State, DivisonReunion, Balance
+from parcel_historisation.models import Plan, Designation, Operation, OtherOperation, State, DivisonReunion, Balance
 from parcel_historisation.models import PUBLIC_DOMAINS
 from parcel_historisation.models import VBalanceSourceNoDest, VBalanceDestNoSource
 from parcel_historisation.serializers import PlanSerializer, OperationSerializer, BalanceSerializer
@@ -139,14 +139,23 @@ def file_download(request, name):
     """
     Data download view
 
-    The whole path to the file has to be passed in the URL
+    The path of the file, relative to <ARCHIVES_PATH>/Plans_de_mutations, has to be passed in the URL.
+    Only documents referenced by a plan or a designation are served, and the resolved path
+    must stay inside this folder (no path traversal).
     """
 
-    base_path = settings.ARCHIVES_PATH
+    # only documents referenced in the database
+    if not (Plan.objects.filter(name=name).exists() or Designation.objects.filter(name=name).exists()):
+        raise Http404("Document introuvable")
 
-    path = pathlib.Path(base_path + "/Plans_de_mutations/" + name)
+    base_dir = (pathlib.Path(settings.ARCHIVES_PATH) / "Plans_de_mutations").resolve()
+    path = (base_dir / name).resolve()
 
-    return FileResponse(open(path, "rb"))
+    # refuse "..", absolute paths and symlinks leading out of the archives folder
+    if not path.is_relative_to(base_dir) or not path.is_file():
+        raise Http404("Document introuvable")
+
+    return FileResponse(open(path, "rb"), as_attachment=True, filename=path.name)
 
 
 @permission_required("parcel_historisation.view_designation", raise_exception=True)
@@ -156,14 +165,21 @@ def get_download_path(request):
     gets the whole download path (see file_download function)
     """
 
-    id_ = request.GET["id"]
-    type_ = request.GET["type"]
+    id_ = request.GET.get("id")
+    type_ = request.GET.get("type")
 
-    object_ = Plan.objects.get(pk=id_)
+    if type_ not in ("plan", "designation"):
+        return HttpResponseBadRequest("Paramètre 'type' invalide (plan|designation)")
+
+    object_ = Plan.objects.select_related("designation").filter(pk=id_).first()
+    if object_ is None:
+        raise Http404("Plan introuvable")
 
     if type_ == "plan":
         download_path = object_.name
-    elif type_ == "designation":
+    else:
+        if object_.designation is None:
+            raise Http404("Ce plan n'a pas de désignation")
         download_path = object_.designation.name
 
     return JsonResponse({"download_path": download_path}, safe=False)
@@ -727,12 +743,12 @@ def run_control(request, cad_no):
     GROUP BY dst.destination
     """
 
-    src = VBalanceSourceNoDest.objects.filter(source__contains=cad_no+"_").all()
+    src = VBalanceSourceNoDest.objects.filter(source__contains=cad_no+"_").order_by(*VBalanceSourceNoDest.tri_numero_suffixe()).all()
     vbalancesourcenodest = []
     for row in src:
         vbalancesourcenodest.append(row.pk)
 
-    dst = VBalanceDestNoSource.objects.filter(destination__contains=cad_no+"_").all()
+    dst = VBalanceDestNoSource.objects.filter(destination__contains=cad_no+"_").order_by(*VBalanceDestNoSource.tri_numero_suffixe()).all()
     vbalancedestnosource = []
     for row in dst:
         vbalancedestnosource.append(row.pk)

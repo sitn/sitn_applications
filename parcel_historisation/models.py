@@ -1,4 +1,6 @@
 from django.db import models
+from django.db.models import Case, CharField, IntegerField, Value, When
+from django.db.models.functions import Cast, Length, Right, StrIndex, Substr
 from django.contrib.postgres.fields import ArrayField
 
 # Public domains that can be used as parcels in a balance.
@@ -90,9 +92,43 @@ class VBalanceSourceNoDest(models.Model):
         db_table = 'parcel_historisation\".\"v_source_no_destination'
         managed = False
 
+    @staticmethod
+    def tri_numero_suffixe():
+        pos = StrIndex("source", Value("_")) + 1
+        finit_par_lettre = {"source__regex": r"[A-Za-z]$"}
+        numero = Case(
+            When(**finit_par_lettre,
+                 then=Cast(Substr("source", pos, Length("source") - pos), IntegerField())),
+            default=Cast(Substr("source", pos), IntegerField()),
+            output_field=IntegerField(),
+        )
+        lettre = Case(
+            When(**finit_par_lettre, then=Right("source", 1)),
+            default=Value(""),
+            output_field=CharField(),
+        )
+        return [numero, lettre]
+
 
 class VBalanceDestNoSource(models.Model):
     destination = models.CharField(max_length=200, primary_key=True)
     class Meta:
         db_table = 'parcel_historisation\".\"v_destination_no_source'
         managed = False
+
+    @staticmethod
+    def tri_numero_suffixe():
+        pos = StrIndex("destination", Value("_")) + 1
+        finit_par_lettre = {"destination__regex": r"[A-Za-z]$"}
+        numero = Case(
+            When(**finit_par_lettre,
+                    then=Cast(Substr("destination", pos, Length("destination") - pos), IntegerField())),
+            default=Cast(Substr("destination", pos), IntegerField()),
+            output_field=IntegerField(),
+        )
+        lettre = Case(
+            When(**finit_par_lettre, then=Right("destination", 1)),
+            default=Value(""),
+            output_field=CharField(),
+        )
+        return [numero, lettre]
