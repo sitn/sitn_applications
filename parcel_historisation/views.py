@@ -14,14 +14,25 @@ from openpyxl.utils import get_column_letter
 from io import BytesIO
 
 import json
+import logging
 import pathlib
+import requests
 import datetime
 import re
 
 from parcel_historisation.models import Plan, Designation, Operation, OtherOperation, State, DivisonReunion, Balance
 from parcel_historisation.models import PUBLIC_DOMAINS
-from parcel_historisation.models import VBalanceSourceNoDest, VBalanceDestNoSource
+from parcel_historisation.models import VBalanceSourceNoDest, VBalanceDestNoSource, ParcelsRp, ParcelsOrigin
 from parcel_historisation.serializers import PlanSerializer, OperationSerializer, BalanceSerializer
+
+logger = logging.getLogger(__name__)
+
+# Infolica parcels status check: (connect, read) timeouts in seconds, lower than the gunicorn
+# worker timeout (60 s, see startup.sh) so that a slow call ends in an error message, not a killed worker
+INFOLICA_CHECK_BF_STATUS_TIMEOUT = (5, 50)
+INFOLICA_CHECK_BF_STATUS_ERROR = (
+    "La fonction de contrôle de l'état des biens-fonds dans Infolica ne s'est pas déroulée correctement."
+)
 
 # lower-case name -> name stored in DB ("dpcom" -> "DPcom")
 _PUBLIC_DOMAINS_BY_KEY = {name.lower(): name for name in PUBLIC_DOMAINS}
@@ -195,6 +206,12 @@ def submit_saisie(request):
     has_div = False
     plan = Plan.objects.get(pk=data["id"])
 
+    # optional base parcels of the operations "Cadastration", "PPE", "Servitude", "art. 35" and "Autre"
+    try:
+        base_bfs = _clean_base_bfs(data.get("base_bfs"))
+    except ValueError as err:
+        return JsonResponse({"submitted": False, "error": str(err)}, status=400)
+
     if data["delayed_check"] is True:
         state = State.objects.get(pk=3)
         plan.state = state
@@ -235,22 +252,22 @@ def submit_saisie(request):
 
 
     if data["cad_check"] is True:
-        other = OtherOperation(operation=op, type=1)
+        other = OtherOperation(operation=op, type=1, bfs_list=base_bfs)
         if not OtherOperation.objects.filter(operation=other.operation, type=other.type).exists():
             other.save()
 
     if data["serv_check"] is True:
-        other = OtherOperation(operation=op, type=2)
+        other = OtherOperation(operation=op, type=2, bfs_list=base_bfs)
         if not OtherOperation.objects.filter(operation=other.operation, type=other.type).exists():
             other.save()
 
     if data["art35_check"] is True:
-        other = OtherOperation(operation=op, type=3)
+        other = OtherOperation(operation=op, type=3, bfs_list=base_bfs)
         if not OtherOperation.objects.filter(operation=other.operation, type=other.type).exists():
             other.save()
 
     if data["ppe_check"] is True:
-        other = OtherOperation(operation=op, type=5)
+        other = OtherOperation(operation=op, type=5, bfs_list=base_bfs)
         if not OtherOperation.objects.filter(operation=other.operation, type=other.type).exists():
             other.save()
 
@@ -260,7 +277,7 @@ def submit_saisie(request):
             other.save()
 
     if data["other_check"] is True:
-        other = OtherOperation(operation=op, type=4)
+        other = OtherOperation(operation=op, type=4, bfs_list=base_bfs)
         if not OtherOperation.objects.filter(operation=other.operation, type=other.type).exists():
             other.save()
 
@@ -284,6 +301,22 @@ def submit_saisie(request):
 
 # Parcel label: "<cadastre>_<number>" with an optional one-letter index, e.g. "14_1235" or "14_1234A"
 PARCEL_LABEL_RE = re.compile(r"^(\d+)_(\d+)([A-Za-z]?)$")
+
+
+def _clean_base_bfs(bfs):
+    """
+    Base parcels of an operation other than a division: labels "<cadastre>_<number>[index]",
+    normalized, without duplicates, in their order of entry. Returns None if there is none (optional).
+    Raises ValueError if a label is not a parcel label.
+    """
+    cleaned = []
+    for bf in bfs or []:
+        label = _normalize_parcel(bf)
+        if not PARCEL_LABEL_RE.match(label):
+            raise ValueError(f"Bien-fonds de base invalide : {bf}")
+        if label not in cleaned:
+            cleaned.append(label)
+    return cleaned or None
 
 
 def _normalize_parcel(label):
@@ -741,22 +774,96 @@ def run_control(request, cad_no):
     WHERE src.source is null
     AND dst.destination like '14_%'
     GROUP BY dst.destination
+
+    Before that, the parcels of (1) known as RP or original parcels are tagged (_pre_control)
     """
 
-    src = VBalanceSourceNoDest.objects.filter(source__contains=cad_no+"_").order_by(*VBalanceSourceNoDest.tri_numero_suffixe()).all()
-    vbalancesourcenodest = []
-    for row in src:
-        vbalancesourcenodest.append(row.pk)
+    # Check parcel status in Infolica
+    # synchronous call: the control below must only run once Infolica has finished;
+    # on error, a message is returned to the user but the control goes on
+    warning = _check_infolica_bf_status(cad_no)
 
-    dst = VBalanceDestNoSource.objects.filter(destination__contains=cad_no+"_").order_by(*VBalanceDestNoSource.tri_numero_suffixe()).all()
+
+    src = VBalanceSourceNoDest.objects.filter(source__startswith=cad_no+"_").order_by(*VBalanceSourceNoDest.tri_numero_suffixe())
+    vbalancesourcenodest = [row.pk for row in src]
+
+    if _pre_control(cad_no, vbalancesourcenodest):
+        # the tagged parcels now have a source: run the query again
+        vbalancesourcenodest = [row.pk for row in src.all()]
+
+    dst = VBalanceDestNoSource.objects.filter(destination__startswith=cad_no+"_").order_by(*VBalanceDestNoSource.tri_numero_suffixe()).all()
     vbalancedestnosource = []
     for row in dst:
         vbalancedestnosource.append(row.pk)
 
     return JsonResponse({
         "operation": cad_no,
+        "warning": warning,
         "sources": _bf_with_plans(vbalancesourcenodest, "source"),
         "destination": _bf_with_plans(vbalancedestnosource, "destination")}, safe=False)
+
+
+def _check_infolica_bf_status(cad_no):
+    """
+    Calls (synchronously: waits for the response) the Infolica URL which checks the parcels status
+    (environment variable INFOLICA_CHECK_BF_STATUS_URL, an optional "{cad_no}" is replaced by the
+    cadastre number).
+    Returns None if the call succeeded, otherwise the error message to display (the error is logged).
+    """
+    url = settings.INFOLICA_CHECK_BF_STATUS_URL
+    if not url:
+        logger.error("Infolica parcels status check: INFOLICA_CHECK_BF_STATUS_URL is not defined")
+        return INFOLICA_CHECK_BF_STATUS_ERROR
+
+    try:
+        response = requests.get(url.replace("{cad_no}", str(cad_no)), timeout=INFOLICA_CHECK_BF_STATUS_TIMEOUT)
+        response.raise_for_status()
+    except requests.RequestException as err:
+        logger.error("Infolica parcels status check failed (cadastre %s): %s", cad_no, err)
+        return INFOLICA_CHECK_BF_STATUS_ERROR
+
+    return None
+
+
+def _pre_control(cad_no, bfs):
+    """
+    Tags the parcels without parent (bfs) of the cadastre which are already known, by creating
+    the same balance row as submit_control (source "origin", destination = parcel):
+    - number within an interval of ParcelsRp (bounds included): source_rp
+    - number lower than last_bf_nb of ParcelsOrigin: source_origin
+    A parcel which meets both conditions gets a single row with both flags.
+    The index letter is ignored ("14_1234A" -> 1234).
+    Returns True if at least one parcel has been tagged.
+    """
+
+    # only the parcel labels of the cadastre (no public domain, RP, ...)
+    numbers = {}
+    for bf in bfs:
+        match = PARCEL_LABEL_RE.match(bf)
+        if match and match.group(1) == cad_no:
+            numbers[bf] = int(match.group(2))
+
+    if not numbers:
+        return False
+
+    rp_intervals = list(ParcelsRp.objects.filter(cadastre=cad_no).values_list("rp_start_nb", "rp_end_nb"))
+    last_bf_nbs = list(ParcelsOrigin.objects.filter(cadastre=cad_no).values_list("last_bf_nb", flat=True))
+
+    balances = []
+    for bf, number in numbers.items():
+        is_rp = any(start <= number <= end for start, end in rp_intervals)
+        is_origin = any(number <= last_bf_nb for last_bf_nb in last_bf_nbs)
+        if is_rp or is_origin:
+            balances.append(Balance(
+                source="origin",
+                destination=bf,
+                source_rp=is_rp or None,
+                source_origin=is_origin or None,
+            ))
+
+    Balance.objects.bulk_create(balances)
+
+    return bool(balances)
 
 
 def _bf_with_plans(bfs, role):

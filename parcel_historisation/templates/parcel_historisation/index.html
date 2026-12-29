@@ -158,6 +158,32 @@
                 Retardé
               </label>
             </div>
+            <!-- optional base parcels of the operations "Cadastration", "PPE", "Servitude", "art. 35" and "Autre" -->
+            <div id="base-bf-section" class="mt-2 mb-2 p-3" style="border: 1px solid; border-radius: 5px;" hidden>
+              <p class="mb-2">Biens-fonds de base (facultatif) :</p>
+              <div class="row g-2 align-items-center">
+                <div class="col-auto">
+                  <div class="input-group">
+                    <span class="input-group-text">Cadastre : </span>
+                    <select id="base-bf-cadastre" class="form-select" aria-label="cadastre du bien-fonds de base"></select>
+                  </div>
+                </div>
+                <div class="col-auto">
+                  <div class="input-group">
+                    <span class="input-group-text">Bien-fonds : </span>
+                    <input id="base-bf" type="number" min="1" step="1" class="form-control bf-number" aria-label="base_bf">
+                    <span class="input-group-text">Index : </span>
+                    <input id="base-bf-index" type="text" maxlength="1" pattern="[A-Za-z]" class="form-control bf-index" style="text-transform: uppercase;" aria-label="base_bf_index" title="Une seule lettre de A à Z (facultatif)" placeholder="-">
+                    <span class="input-group-text">Série : </span>
+                    <input id="base-bf-serie" type="number" min="1" step="1" value="1" class="form-control bf-serie" aria-label="base_bf_serie">
+                  </div>
+                </div>
+                <div class="col-auto">
+                  <button id="base-bf-add" type="button" class="btn btn-primary">OK</button>
+                </div>
+              </div>
+              <div id="base-bf-list" class="mt-2"></div>
+            </div>
             <div class="form-check">
               <label for="complement" class="form-label">Complément :</label>
               <textarea class="form-control" id="complement" rows="3"></textarea>

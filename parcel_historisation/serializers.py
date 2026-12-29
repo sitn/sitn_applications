@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from parcel_historisation.models import Plan, Designation, State, Operation, Balance, DivisonReunion
+from parcel_historisation.models import BASE_BF_OPERATION_TYPES
 
 
 class PlanSerializer(serializers.ModelSerializer):
@@ -32,10 +33,11 @@ class OperationSerializer(serializers.ModelSerializer):
     cadastre_id = serializers.SerializerMethodField()
     operation_types = serializers.SerializerMethodField()
     plan_retarde = serializers.SerializerMethodField()
+    base_bfs = serializers.SerializerMethodField()
 
     class Meta:
         model = Operation
-        fields = ["id", "complement", "infolica_no", "plan", "plan_link", "plan_name", "designation_name", "plan_id", "designation_id", "cadastre_id", "operation_types", "plan_retarde"]
+        fields = ["id", "complement", "infolica_no", "plan", "plan_link", "plan_name", "designation_name", "plan_id", "designation_id", "cadastre_id", "operation_types", "plan_retarde", "base_bfs"]
 
     def get_plan_link(self, obj):
         return obj.plan.link
@@ -68,6 +70,17 @@ class OperationSerializer(serializers.ModelSerializer):
         types["div_check"] = True if div_test is True else False
 
         return types
+
+    def get_base_bfs(self, obj):
+        """Base parcels of the operations "Cadastration", "PPE", "Servitude", "art. 35" and "Autre"
+        (the same list is stored on each of them), in their order of entry"""
+        base_bfs = []
+        for op in obj.operations.all():
+            if op.type in BASE_BF_OPERATION_TYPES:
+                for bf in op.bfs_list or []:
+                    if bf and bf not in base_bfs:
+                        base_bfs.append(bf)
+        return base_bfs
 
     def get_plan_retarde(self, obj):
         return True if obj.plan.state.id == 3 else False

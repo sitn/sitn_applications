@@ -745,6 +745,7 @@ ph.loadDocsList = (numcad) => {
         desgn_list.append(element);
       }
       ph.activecadastre = numcad;
+      ph.setBaseBfCadastreList();
       document.getElementById("cadastre_selector").style.display = "none";
       document.getElementById("step1").style.display = "block";
       const cadastre_text_tags = document.querySelectorAll(".cadastre_text");
@@ -794,6 +795,105 @@ ph.get_document = (download_path) => {
     });
 };
 
+// Optional base parcels of the operations "Cadastration, nature, etc.", "PPE", "Servitude", "art. 35" and "Autre",
+// entered like the old parcels of a balance (cadastre, number, index, series) and saved in OtherOperation.bfs_list
+const BASE_BF_CHECKS = ["cad_check", "ppe_check", "serv_check", "art35_check", "other_check"];
+ph.base_bfs = [];
+
+// the section is shown only if one of these operation types is checked
+ph.refreshBaseBfSection = () => {
+  document.getElementById("base-bf-section").hidden = !BASE_BF_CHECKS.some(id => document.getElementById(id).checked);
+};
+BASE_BF_CHECKS.forEach(id => document.getElementById(id).addEventListener("change", ph.refreshBaseBfSection));
+
+ph.setBaseBfCadastreList = () => {
+  const select = document.getElementById("base-bf-cadastre");
+  select.innerHTML = "";
+  for (const [key, value] of Object.entries(ph.cadastres)) {
+    const option = document.createElement("option");
+    option.innerText = value;
+    option.value = key;
+    select.append(option);
+  }
+  select.value = ph.activecadastre;
+};
+
+ph.renderBaseBfs = () => {
+  const list = document.getElementById("base-bf-list");
+  list.innerHTML = "";
+  if (ph.base_bfs.length === 0) {
+    const empty = document.createElement("span");
+    empty.className = "text-muted";
+    empty.innerText = "Aucun bien-fonds de base";
+    list.appendChild(empty);
+    return;
+  }
+  ph.base_bfs.forEach(bf => {
+    const item = document.createElement("span");
+    item.className = "badge bg-light text-dark border me-2 mb-1";
+    item.append(bf + " ");
+    const remove = document.createElement("a");
+    remove.href = "#";
+    remove.title = "supprimer le bien-fonds";
+    remove.innerText = "[-]";
+    remove.onclick = (event) => {
+      event.preventDefault();
+      ph.removeBaseBf(bf);
+    };
+    item.appendChild(remove);
+    list.appendChild(item);
+  });
+};
+
+ph.setBaseBfs = (bfs) => {
+  ph.base_bfs = [...(bfs || [])];
+  ph.renderBaseBfs();
+};
+
+ph.removeBaseBf = (bf) => {
+  ph.base_bfs = ph.base_bfs.filter(item => item !== bf);
+  ph.renderBaseBfs();
+};
+
+ph.resetBaseBfInputs = () => {
+  document.getElementById("base-bf").value = "";
+  resetBFIndex("base-bf-index", "base-bf-serie");
+  if (ph.activecadastre !== null) {
+    document.getElementById("base-bf-cadastre").value = ph.activecadastre;
+  }
+};
+
+document.getElementById("base-bf-add").onclick = () => {
+  let base_bf = document.getElementById("base-bf").value;
+  if (!base_bf) {
+    return;
+  }
+  base_bf = Number(base_bf);
+  const base_bf_index = document.getElementById("base-bf-index").value.trim().toUpperCase();
+  // with an index, only one parcel at a time
+  const base_bf_serie = base_bf_index ? 1 : (Number(document.getElementById("base-bf-serie").value) || 1);
+  const selected_cadastre = document.getElementById("base-bf-cadastre").value;
+
+  const labels = [];
+  for (let j = 0; j < base_bf_serie; j++) {
+    labels.push(`${selected_cadastre}_${base_bf + j}${base_bf_index}`);
+  }
+  const already = labels.filter(label => ph.base_bfs.includes(label));
+  if (already.length > 0) {
+    alert(`Bien(s)-fonds déjà référencé(s) : ${already.join(", ")}.\n\nLa liste n'est pas mise à jour.`);
+    return;
+  }
+
+  ph.base_bfs.push(...labels);
+  ph.renderBaseBfs();
+  document.getElementById("base-bf").value = "";
+  resetBFIndex("base-bf-index", "base-bf-serie");
+  document.getElementById("base-bf").focus();
+};
+setupBFIndex("base-bf-index", "base-bf-serie");
+submitOnEnter(["base-bf", "base-bf-index", "base-bf-serie"], "base-bf-add");
+ph.renderBaseBfs();
+
 // Submitting data from the step 1 form.
 document.getElementById("submit-form").onclick = () => {
 
@@ -820,13 +920,14 @@ document.getElementById("submit-form").onclick = () => {
     other_check: document.getElementById("other_check").checked,
     delayed_check: delayed_check,
     complement: document.getElementById("complement").value,
+    base_bfs: document.getElementById("base-bf-section").hidden ? [] : ph.base_bfs,
     plan_link: ph.active_plan_link,
     operation_id: ph.active_operation_id,
   };
 
 
   // A delayed plan can only be delayed, nothing else can be done
-  if (delayed_check === true && (params["div_check"] === true || params["cad_check"] === true || params["ppe_check"] === true || params["rp_check"] === true || params["serv_check"] === true || params["art35_check"] === true || params["other_check"] === true || params["complement"].length > 0)) {
+  if (delayed_check === true && (params["div_check"] === true || params["cad_check"] === true || params["ppe_check"] === true || params["rp_check"] === true || params["serv_check"] === true || params["art35_check"] === true || params["other_check"] === true || params["complement"].length > 0 || params["base_bfs"].length > 0)) {
     let text = "Une désignation ou un plan retardé ne permet pas d'enregistrer d'autres informations";
     text += "\n\nSeul le retard est enregistré. De plus, il faudra procéder via l'interface de contrôle."
     if (confirm(text) == false) {
@@ -848,6 +949,11 @@ document.getElementById("submit-form").onclick = () => {
   })
     .then(res => res.json())
     .then(res => {
+      if (res['error']) {
+        ph.showErrorMessage(title="Erreur !", body=`❌ ${res['error']}`);
+        document.getElementById("overlay").style.display = "none";
+        return;
+      }
       ph.active_operation_id = res['operation_id'];
       ph.active_plan_link = res['plan_link'];
       ph.resetSubmitForm(res['has_div']);
@@ -1261,6 +1367,9 @@ ph.initialize_form = () => {
     document.getElementById("art35_check").checked = false;
     document.getElementById("other_check").checked = false;
     document.getElementById("complement").value = "";
+    ph.setBaseBfs([]);
+    ph.resetBaseBfInputs();
+    ph.refreshBaseBfSection();
     // Reset form div
     document.getElementById("operation_id_title_section").hidden = true;
     document.getElementById("operation_id_title").innerText = "";
@@ -1304,6 +1413,9 @@ ph.reset_step1 = () => {
   document.getElementById("art35_check").checked = false;
   document.getElementById("other_check").checked = false;
   document.getElementById("complement").value = "";
+  ph.setBaseBfs([]);
+  ph.resetBaseBfInputs();
+  ph.refreshBaseBfSection();
   // Reset form div
   document.getElementById("operation_id_title_section").hidden = true;
   document.getElementById("operation_id_title").innerText = "";
@@ -1548,6 +1660,10 @@ ph.run_control = () => {
   fetch(`run_control/${ph.activecadastre}`)
     .then((response) => response.json())
     .then((data) => {
+      // the Infolica parcels status check failed: warn the user, the control lists are displayed anyway
+      if (data.warning) {
+        ph.showErrorMessage(title="Attention !", body=`⚠️ ${data.warning}`, delay=10000);
+      }
       ph.create_control_tables(data);
     })
     .catch((err) => {
@@ -1715,6 +1831,8 @@ ph.loadOperation = async (plan_link) => {
       document.getElementById("other_check").checked = data.operation_types.other_check;
       document.getElementById("delayed_check").checked = data.plan_retarde;
       document.getElementById("complement").value = data.complement;
+      ph.setBaseBfs(data.base_bfs);
+      ph.refreshBaseBfSection();
 
 
       ph.active_plan_link = document.getElementById("plan-link-continue").value;

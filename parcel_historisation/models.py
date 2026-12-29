@@ -58,6 +58,10 @@ class Operation(models.Model):
     class Meta:
         db_table = 'parcel_historisation\".\"operation'
 
+# OtherOperation types which can reference base parcels (bfs_list, optional):
+# 1 = Cadastration, nature, etc. ; 2 = Servitude ; 3 = art. 35 ; 4 = Autre ; 5 = PPE
+BASE_BF_OPERATION_TYPES = (1, 2, 3, 4, 5)
+
 class OtherOperation(models.Model):
     type = models.IntegerField()
     operation = models.ForeignKey(Operation, on_delete=models.SET_NULL, verbose_name='operation', related_name="operations", null=True)
@@ -132,3 +136,18 @@ class VBalanceDestNoSource(models.Model):
             output_field=CharField(),
         )
         return [numero, lettre]
+
+
+class ParcelsRp(models.Model):
+    cadastre = models.IntegerField()
+    rp_start_nb = models.IntegerField()
+    rp_end_nb = models.IntegerField()
+    class Meta:
+        db_table = 'parcel_historisation\".\"parcels_rp'
+
+
+class ParcelsOrigin(models.Model):
+    cadastre = models.IntegerField()
+    last_bf_nb = models.IntegerField()
+    class Meta:
+        db_table = 'parcel_historisation\".\"parcels_origin'

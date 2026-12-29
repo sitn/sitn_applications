@@ -254,6 +254,10 @@ if DEVELOPMENT_MODE:
 
 ARCHIVES_PATH = os.environ.get('PYTHON_ARCHIVES_PATH')
 
+# Infolica: control of the parcels status, called synchronously before the control by cadastre
+# (parcel_historisation); an optional "{cad_no}" in the URL is replaced by the cadastre number
+INFOLICA_CHECK_BF_STATUS_URL = os.environ.get('INFOLICA_CHECK_BF_STATUS_URL')
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/4.0/ref/settings/#default-auto-field
 
