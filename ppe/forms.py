@@ -51,11 +51,8 @@ class ZipfileForm(forms.ModelForm):
     class Meta:
         model = Zipfile
         prefix = "zip"
-        fields = "__all__"
+        fields = ["zipfile"]
         widgets = {
-            'upload_date': forms.HiddenInput(),
-            'file_statut': forms.HiddenInput(),
-            'dossier_ppe': forms.HiddenInput(),
             'zipfile': forms.FileInput(
                 attrs={'accept': '.zip,application/zip', 'placeholder': 'Choisir un dossier .zip','class': 'form-control placeholder'}
             ),

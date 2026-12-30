@@ -1004,7 +1004,13 @@ class DefPPETypeViewTest(TestCase):
         self.assertIsNotNone(response.context.get("error_message"))
 
 
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
 class LoadZipfileViewTest(TestCase):
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(settings.MEDIA_ROOT, ignore_errors=True)
+        super().tearDownClass()
 
     def setUp(self):
         self.client = Client()
@@ -1023,6 +1029,47 @@ class LoadZipfileViewTest(TestCase):
         response = self.client.get(reverse("ppe:load_zipfile"))
         self.assertIn("dossier_ppe", response.context)
         self.assertIn("zip_form", response.context)
+
+    def _upload(self, filename="dossier.zip", **extra):
+        zip_content = SimpleUploadedFile(filename, b"PK fake content", content_type="application/zip")
+        return self.client.post(reverse("ppe:load_zipfile"), {"zipfile": zip_content, **extra})
+
+    def test_upload_is_attached_to_session_dossier(self):
+        response = self._upload()
+        self.assertRedirects(response, reverse("ppe:overview"))
+        zipfile = self.dossier.zipfiles.get()
+        self.assertEqual(zipfile.file_statut, "CAC")
+        self.assertTrue(zipfile.zipfile.name.startswith(f"ppe/{self.dossier.id}/"))
+
+    def test_upload_ignores_dossier_and_statut_sent_by_browser(self):
+        other = make_dossier(login_code="OTHERDOSSIER1234")
+        for statut in ("CMV", "CAV"):
+            self._upload(dossier_ppe=other.id, file_statut=statut)
+        self.assertEqual(other.zipfiles.count(), 0)
+        self.assertEqual(
+            list(self.dossier.zipfiles.values_list("file_statut", flat=True)), ["CAC", "CAC"]
+        )
+
+    def test_upload_refused_once_dossier_is_submitted(self):
+        for statut in ("A", "T", "V"):
+            with self.subTest(statut=statut):
+                self.dossier.statut = statut
+                self.dossier.save()
+                response = self._upload()
+                self.assertRedirects(response, reverse("ppe:overview"))
+                self.assertEqual(self.dossier.zipfiles.count(), 0)
+
+    def test_upload_allowed_when_dossier_is_in_correction(self):
+        self.dossier.statut = "C"
+        self.dossier.save()
+        self._upload()
+        self.assertEqual(self.dossier.zipfiles.count(), 1)
+
+    def test_upload_of_non_zip_shows_error(self):
+        response = self._upload(filename="dossier.pdf")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("zipfile", response.context["zip_form"].errors)
+        self.assertEqual(self.dossier.zipfiles.count(), 0)
 
 
 class ZipStatusViewTest(TestCase):
