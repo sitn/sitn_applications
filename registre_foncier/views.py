@@ -1,17 +1,8 @@
 from django.http import JsonResponse, HttpResponseBadRequest
 from django.views.decorators.csrf import csrf_exempt
 
-from registre_foncier.models import RfcenAdresse, Recht
+from registre_foncier.models import Recht
 from registre_foncier.lib import get_provisory_state
-
-# Create your views here.
-def index(request):
-    """
-    Serving the base template.
-    """
-    ttt = RfcenAdresse.objects.values('akt_name', 'akt_vorname').first()
-
-    return JsonResponse(ttt, safe=False)
 
 @csrf_exempt
 def parcel_dependencies(request):

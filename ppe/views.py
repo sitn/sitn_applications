@@ -503,15 +503,22 @@ def define_ppe_type(request, doc, type_dossier=None):
 @login_required
 def load_zipfile(request, doc):
     """ Function to load the zip file with the PPE documents"""
-    zip_form = ZipfileForm(request.POST, request.FILES or None)
-    doc = DossierPPE.objects.get(login_code=doc.login_code)
-    init_data = {"dossier_ppe": DossierPPE(pk=doc.id)}
-    if zip_form.is_valid():
-        zip_form.save()
-        Zipfile(pk=zip_form.instance.id)
+    if doc.statut in (
+        DossierPPE.DossierStatut.A,
+        DossierPPE.DossierStatut.T,
+        DossierPPE.DossierStatut.V,
+    ):
+        logger.warning("Upload refused for dossier %s with status %s", doc.id, doc.statut)
         return redirect("ppe:overview")
-    # TODO: zip_form.errors probablement intéressant pour l'utilisateur
-    zip_form = ZipfileForm(initial=init_data)
+
+    if request.method == "POST":
+        new_zipfile = Zipfile(dossier_ppe=doc, file_statut=Zipfile.FileStatut.CAC)
+        zip_form = ZipfileForm(request.POST, request.FILES, instance=new_zipfile)
+        if zip_form.is_valid():
+            zip_form.save()
+            return redirect("ppe:overview")
+    else:
+        zip_form = ZipfileForm()
     return render(request, "ppe/load_zipfile.html", {"dossier_ppe" : doc, "zip_form": zip_form})
 
 @login_required
