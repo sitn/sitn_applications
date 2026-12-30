@@ -13,7 +13,6 @@ admin.site.login = secure_admin_login(admin.site.login)
 router = SitnRouter()
 
 router.register_app('cadastre', 'cadastre/')
-router.register_app('registre_foncier', 'registre_foncier/')
 router.register_app('roads', 'roads/')
 router.register_app('panoview', 'panoview/')
 router.register_app('consultation', 'consultation/')

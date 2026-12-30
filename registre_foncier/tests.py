@@ -1,21 +1,20 @@
+from django.test import SimpleTestCase
 from rest_framework import status
 from rest_framework.test import APITransactionTestCase
 
 
+class RegistreFoncierIndexTest(SimpleTestCase):
+
+    def test_index_does_not_exist(self):
+        """
+        /registre_foncier/ must not expose any data from the land register
+        """
+        response = self.client.get("/registre_foncier/")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
 class RegistreFoncierTest(APITransactionTestCase):
     databases = {"default", "terris"}
-
-    def test_ttt(self):
-        """
-        /registre_foncier/ returns a chic type
-        """
-        url = "/registre_foncier/"
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        data = response.json()
-        if data:
-            self.assertIn("akt_name", data)
-            self.assertIn("akt_vorname", data)
 
     def test_parcel_dependencies(self):
         """
